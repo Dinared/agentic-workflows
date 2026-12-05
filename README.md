@@ -1,2 +1,86 @@
 # agentic-workflows
-A place to put the workflows I created for use with agentic coding
+
+Workflows for agentic coding. Each workflow is an **implementation guide**: it tells an agent (or a person) how to
+build a set of references, scripts and checks *inside your own project*. The documents here are not the references
+themselves. You point your agent at a workflow, and it creates the project-specific pieces the workflow describes.
+
+## How to use a workflow
+
+1. Copy the workflow file into your project (or give the agent its path or URL).
+2. Ask the agent to read it, adapt it to your language and layout, and build it in the order the workflow gives.
+3. Review what it produced: the references, scripts and agent instructions now live in your project, and you own them.
+
+Do it in small steps. Most workflows have a rollout order, and each step is useful by itself.
+
+## Workflows
+
+| Workflow | What it builds in your project |
+|---|---|
+| [Documentation cycle](Documentation/DocumentationCycle.md) | Hand-written guides per system, a guide index and guide map, a generated API/facts reference, a read-only `docs:check`, a `docs:audit` staleness queue with a review ledger, and a baseline ratchet |
+
+### Documentation cycle
+
+Keeps hand-written documentation honest against the code. Anything a script can prove wrong fails the check and the
+error names the fix. Anything it can't prove, such as stale reasoning, goes into a review queue. Language-independent;
+the original was built in TypeScript.
+
+**Sample prompts**
+
+Assess a project first:
+
+```text
+Read Documentation/DocumentationCycle.md. Do not write anything yet. Survey this repository
+and tell me how you would adapt the playbook here: the docs folder and index, the guide map,
+the tool you would use to extract exported symbols (see "Adapting it"), which checks apply,
+and which structural facts (config keys, routes, schema, CLI flags) should be generated.
+```
+
+Rollout step 1, guides and basic checks:
+
+```text
+Following Documentation/DocumentationCycle.md, implement Rollout step 1 only: create the guide
+index and one guide per major system with the required sections (What it is, Files, How to use it,
+Pitfalls), and a read-only docs:check script with the link, path, index and shape checks.
+Add docs:check to the main check command. Write guides from the code; mark anything you are
+unsure about as a question instead of guessing.
+```
+
+Later steps, one at a time:
+
+```text
+Continue the documentation cycle with Rollout step 2: add the guide map and the map/unmapped
+checks. Exempt generated and content directories with a reason. If existing drift is too large
+to fix now, add the baseline as described in section 8.
+```
+
+```text
+Implement Rollout step 3 of Documentation/DocumentationCycle.md for this project: docs:generate,
+the generated API reference, the API lock, and the mapped-guide gate. Output must be
+deterministic (no line numbers, timestamps or absolute paths). Pin the parser version.
+```
+
+Agent instructions:
+
+```text
+Add the short-form rules from section 9 of DocumentationCycle.md to CLAUDE.md (and AGENTS.md
+if present), using this project's actual command names and docs paths.
+```
+
+Running an audit once the workflow is in place:
+
+```text
+Run a documentation audit following the runbook in section 7 of DocumentationCycle.md.
+Use docs:audit --plan to build the work list, review each unit with a read-only reviewer
+using the reviewer prompt, validate every finding against the source before editing, then
+commit docs, then record the ledger in a separate commit.
+```
+
+## Adding a workflow
+
+Put it under a topic folder (e.g. `Documentation/`) and add a row to the table above with sample prompts. A workflow
+should be portable: it says what to build and why, how to adapt it to another stack, and in what order to roll it out.
+It should never contain one project's finished references.
+
+## License
+
+See [LICENSE](LICENSE).
