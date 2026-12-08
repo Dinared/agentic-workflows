@@ -17,6 +17,7 @@ Do it in small steps. Most workflows have a rollout order, and each step is usef
 | Workflow | What it builds in your project |
 |---|---|
 | [Documentation cycle](Documentation/DocumentationCycle.md) | Hand-written guides per system, a guide index and guide map, a generated API/facts reference, a read-only `docs:check`, a `docs:audit` staleness queue with a review ledger, and a baseline ratchet |
+| [Documentation layout](Documentation/DocumentationLayout.md) | A small always-loaded entry file (`AGENTS.md`/`CLAUDE.md`) with byte budgets, generated indexes, per-system guides, a generated reference behind a lookup tool, isolated plans, and checks (file sets, links, weight, staleness, index, commands, plans, facts) that keep one owner per fact |
 
 ### Documentation cycle
 
@@ -73,6 +74,49 @@ Run a documentation audit following the runbook in section 7 of DocumentationCyc
 Use docs:audit --plan to build the work list, review each unit with a read-only reviewer
 using the reviewer prompt, validate every finding against the source before editing, then
 commit docs, then record the ledger in a separate commit.
+```
+
+### Documentation layout
+
+Organizes documentation by how often it must be read, so agents load little by default and every fact has exactly one
+home. Lists, numbers and signatures are generated or checked; only rationale stays hand-written. Pairs with the
+documentation cycle, which audits guide content; this workflow sets up the structure. Language-independent.
+
+**Sample prompts**
+
+Assess a project first:
+
+```text
+Read Documentation/DocumentationLayout.md. Do not write anything yet. Do migration step 1
+(Measure): list every .md with its size and whether anything checks it, estimate how much of
+the entry file restates something that exists elsewhere, and propose layer paths for this repo.
+```
+
+Migration steps, one at a time:
+
+```text
+Following Documentation/DocumentationLayout.md, implement migration step 2 only: put every .md
+under the file-set, link/anchor, inline-path and weight checks, with budgets in a data file and
+a --stats mode. Freeze the entry file's current size as its cap. Fix broken links; do not baseline them.
+```
+
+```text
+Continue with migration step 3 of DocumentationLayout.md: write the commands reference, add the
+set-equality check against the build manifest, then cut the entry file's command list to the
+daily few and lower its cap.
+```
+
+```text
+Implement migration step 4: give every guide a "What it is" opening, generate the guide index
+from it, add it to the staleness check with a small cap, and replace the entry file's system
+list with one link.
+```
+
+Checking the result:
+
+```text
+Check this repository against the "Done when" list in Documentation/DocumentationLayout.md and
+report each item as met or not, with the evidence.
 ```
 
 ## Adding a workflow
