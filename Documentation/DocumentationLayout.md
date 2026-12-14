@@ -14,7 +14,10 @@ Three questions decide where a sentence goes:
 
 1. Must every session know it, or does only one kind of task need it? → entry file or deeper layer.
 2. Can a script produce or prove it (lists, numbers, signatures, commands)? → generated or checked, never hand-copied.
-3. Does it explain *why* (rationale, trade-offs, pitfalls)? → hand-written prose in a guide; no script replaces it.
+3. Is it about one symbol (what a function does, what a field means)? → that symbol's doc comment, where the editor and
+   the lookup show it; a guide links the symbol.
+4. Does it explain *why* or how parts work together (rationale, trade-offs, pitfalls)? → hand-written prose in a guide;
+   no script replaces it.
 
 ## The layers
 
@@ -22,7 +25,7 @@ Three questions decide where a sentence goes:
 |---|---|---|---|---|
 | 0. Entry file | `AGENTS.md` (with `CLAUDE.md` pointing to or mirroring it) | every session | rules, invariants, routing | ≤ ~6 KB |
 | 1. Indexes | `docs/Architecture.md`, `docs/Commands.md` | on demand, often | one line per guide or command | ≤ 3–12 KB |
-| 2. Guides | `docs/<Area>/<System>.md` | when touching that system | explanation, contracts, pitfalls, steps | no cap, but one system each |
+| 2. Guides | `docs/<Area>/<System>.md` | one section at a time, when touching that system | explanation, contracts, pitfalls, steps | capped per guide; ≤ ~8 KB per section |
 | 3. Generated reference | `docs/generated/*` | through a query tool only | API, facts, tables, catalogs | unbounded, never read whole |
 | 4. Plans | `docs/plans/*` (any name) | when working that plan | proposals, runbooks, notes | uncapped, isolated |
 | Root | `README.md` | humans | what the project is, pointer to layer 0 and 1 | tiny |
@@ -59,7 +62,8 @@ there first, or leave it.
 Indexes are routing, not explanation. One line per item: title, link, one sentence.
 
 - **Guide index:** generate it from the guides themselves (title plus the first sentence of each guide's "What it is"
-  section). A weak index line is fixed by improving the guide's opening, never by hand-editing the index.
+  section). A weak index line is fixed by improving the guide's opening, never by hand-editing the index. Leave counts
+  (symbols, files, entries) out of generated indexes: they change with every addition and the diff says nothing.
 - **Commands reference:** one entry per script in the build manifest (`package.json`, `Makefile`, `justfile`...),
   grouped by purpose (development, build, verification, content, docs, internal), with flags and when to run it.
   Internal building blocks are listed too, marked internal, so the set stays complete.
@@ -74,9 +78,17 @@ One guide per system or per authoring workflow. Each follows the same shape so b
 - the contract and invariants, the files involved (as links), how to extend it, pitfalls;
 - links to generated facts instead of written-out numbers.
 
-Split by system, not by size; if a guide covers two systems, it becomes two guides. Keep two families apart when they
-serve different readers: architecture guides (how the engine works) and authoring guides (how to add content, with
-samples).
+Split by system first: if a guide covers two systems, it becomes two guides. Then by question: agents read a guide one
+section at a time, so **a section answers one question**. Every guide has a byte cap, and every section's own text
+(heading to the next heading, subsections excluded) has one too, around 8 KB. An oversized section becomes subsections
+with their own headings, not a shorter section with the explanation cut. A section that must stay larger gets a named
+exception with a reason, and an exception it no longer needs is an error, so exceptions only disappear.
+
+Don't keep a per-item list in a guide when the items can describe themselves: one bullet per test script, per command or
+per file kind becomes a required `description` field in each item and a generated list (layer 3) the guide links.
+
+Keep two families apart when they serve different readers: architecture guides (how the engine works) and authoring
+guides (how to add content, with samples).
 
 ### Layer 3 — generated reference
 
@@ -88,10 +100,28 @@ check that it is current (a hash lock or regenerate-and-diff). Because it is lar
   committed output so no build is needed;
 - guides cite it by anchor (`Facts.md#some-fact`) rather than copying values.
 
+### Reading by section
+
+The same lookup serves guides, so an agent jumps to the part it needs instead of loading a whole file:
+
+| Command | Answers |
+|---|---|
+| `toc <guide>` | the headings, with anchor, line range and bytes of each section |
+| `section <guide>#<anchor>` | one section with its subsections |
+| `search <words>` | the best-matching sections across all documents, ranked by their own text |
+| `for <source file>` | the guides mapped to a source, and the sections naming it |
+| `symbol <Name>` | the generated API entry, and every section naming the symbol |
+
+Give every command `--json`. Then make the cheap path the default one with an **agent read hook**: refuse a whole read
+of the generated reference always, and the first whole read in a session of any document over a threshold (e.g.
+20 KB), answering with its table of contents. A second whole read is allowed (for editing), a read with an offset or
+limit never refused, and any failure of the hook lets the read through. Mention the lookup in the entry file.
+
 ### Layer 4 — plans
 
 Plans, runbooks, reviews and notes live in one directory with a hand-written index giving each file a status
-(proposed, complete, runbook, notes). They name files that do not exist yet, so their inline paths are exempt from
+(proposed, active, runbook, notes). A finished plan is **deleted**, not marked complete: what still matters has moved
+into a guide, and version control keeps the rest. A plan the index marks done is an error. They name files that do not exist yet, so their inline paths are exempt from
 path checks, but links and anchors are still checked. **Guides and the entry file never link plans**: a plan is
 temporary, and a fact a guide needs is copied into the guide when the plan lands.
 
@@ -109,18 +139,20 @@ Organization without checks decays back to one large file. Build these, in rough
 | file sets | a `.md` exists outside every checked set | nothing escapes the other checks |
 | links and anchors | a link or `#anchor` does not resolve, anywhere | every layer |
 | inline paths | a path in backticks names a missing file (except in plans) | guides, entry file |
-| weight | a capped file exceeds its byte budget | layers 0 and 1 |
+| weight | a capped file or guide section exceeds its byte budget, a guide has no cap, or an exception is no longer needed | layers 0, 1 and 2 |
 | stale | a generated file differs from what the generator would write | layers 1 and 3 |
 | index | a guide is missing from its index | layer 1 |
 | commands | build-manifest scripts and the commands reference differ as sets, either way | commands reference |
 | guide shape | a guide lacks its title or "What it is" section | generated index |
-| plans | a plan is not in the plans index, a guide links a plan, or the root has a stray `.md` | layer 4, root |
+| plans | a plan is not in the plans index, the index marks a plan done, a guide links a plan, or the root has a stray `.md` | layer 4, root |
 | facts | a guide writes a number that is a generated fact | layer 3 ownership |
+| duplicate | a guide table restates a generated table (recognised by its header shape) | layer 3 ownership |
+| restates-summary | a guide row or bullet keyed by a symbol mostly repeats the symbol's doc-comment summary | doc-comment ownership |
 
 Supporting rules:
 
-- **Budgets live in a data file** (path → max bytes → why). Caps only shrink; raising one needs a stated reason in
-  the commit.
+- **Budgets live in a data file** (path → max bytes → why, plus one section cap with named exceptions). Caps only
+  shrink; raising one needs a stated reason in the commit.
 - **A `--stats` mode** prints every checked file with bytes and approximate tokens (bytes / 4), largest first, so sizes
   are measured, not guessed.
 - **No baselines for drift.** A check that a script can prove is fixed, not silenced. If a baseline is needed to adopt
@@ -141,9 +173,12 @@ Each step is one independently green change.
    few and lower its cap.
 4. **Generated guide index.** Give every guide a "What it is" opening, generate the index from it, add it to the
    staleness lock, cap it small. Then cut the system list from the entry file to one link.
-5. **Lookup tool** for the largest generated reference, documented in the commands reference.
-6. **Plans out of the root,** with an index and the plans check. Rewrite inbound links; let the link check find misses.
-7. **Optional:** turn conventions into code checks and prose claims into test assertions the guides can cite.
+5. **Lookup tool** for the largest generated reference, documented in the commands reference; then extend it to guide
+   sections (`toc`, `section`, `search`) and add the read hook.
+6. **Cap every guide and every section.** Freeze current sizes; list the oversized sections as exceptions, then split
+   them into subsections until the exception list is empty.
+7. **Plans out of the root,** with an index and the plans check. Rewrite inbound links; let the link check find misses.
+8. **Optional:** turn conventions into code checks and prose claims into test assertions the guides can cite.
 
 ## What not to automate
 
@@ -156,4 +191,5 @@ explanation to hit a budget; move it down a layer instead.
 - The entry file is within its budget and contains no list that lives elsewhere.
 - Every `.md` in the repository is in a checked set; the root holds only the entry file(s) and the README.
 - The guide list, the command list and the API each have one source and a command or index that finds them.
+- Every guide and section is within its cap with no section exceptions, and agents read guides by section.
 - The pre-merge command runs every check above and is green with no drift baseline.

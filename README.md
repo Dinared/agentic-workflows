@@ -16,8 +16,8 @@ Do it in small steps. Most workflows have a rollout order, and each step is usef
 
 | Workflow | What it builds in your project |
 |---|---|
-| [Documentation cycle](Documentation/DocumentationCycle.md) | Hand-written guides per system, a guide index and guide map, a generated API/facts reference, a read-only `docs:check`, a `docs:audit` staleness queue with a review ledger, and a baseline ratchet |
-| [Documentation layout](Documentation/DocumentationLayout.md) | A small always-loaded entry file (`AGENTS.md`/`CLAUDE.md`) with byte budgets, generated indexes, per-system guides, a generated reference behind a lookup tool, isolated plans, and checks (file sets, links, weight, staleness, index, commands, plans, facts) that keep one owner per fact |
+| [Documentation cycle](Documentation/DocumentationCycle.md) | Hand-written guides per system, a guide index and guide map, a generated API/facts reference, a read-only `docs:check`, generated lists from code registries and data files, a `docs:audit` queue that re-opens a guide only when something it names changes, a content-hashed review ledger, and a baseline ratchet |
+| [Documentation layout](Documentation/DocumentationLayout.md) | A small always-loaded entry file (`AGENTS.md`/`CLAUDE.md`) with byte budgets, generated indexes, per-system guides capped per guide and per section, a lookup that reads one section instead of a file (with a read hook that steers agents to it), isolated plans deleted when finished, and checks (file sets, links, weight, staleness, index, commands, plans, facts, duplicates) that keep one owner per fact |
 
 ### Documentation cycle
 

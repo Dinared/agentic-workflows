@@ -24,8 +24,11 @@ The one rule:
 | `docs:generate` | explicit script | writes the generated reference and the API lock from the code |
 | Generated reference | committed Markdown | API, structural tables and fact values derived from code, never written by hand |
 | API lock | committed JSON | normalized signatures, hashes of generated files and of mapped guides |
-| `docs:audit` | git-history script | review queue: guides older than the sources they describe |
-| Review ledger | committed JSON, script-written | per guide: when it was reviewed and which sources were checked |
+| `docs:audit` | fingerprint script | review queue: guides whose named declarations changed since their review |
+| Review ledger | committed JSON, script-written | per guide: when it was reviewed and the content id of every source checked |
+| Budgets | committed JSON | byte cap per guide and per guide section; caps only shrink |
+| Lookup | read-only script | one section, one symbol or the guides of one source, instead of a whole file |
+| Read hook | agent hook | refuses whole reads of large documents and answers with their table of contents |
 | Baseline | JSON, normally absent | accepted drift while it is being paid down; may only shrink |
 
 Properties that make it work:
@@ -50,16 +53,23 @@ Implement what applies; each is cheap on its own.
 | link | relative Markdown link or `#anchor` that does not resolve (GitHub anchor rules, explicit `<a id>` too) | fix the link or add the anchor |
 | path | inline-code path under a known root (`src/`, `tools/`, docs root) that does not exist; globs must match something | fix the path |
 | index | a guide its index does not list | add it to the index |
+| weight | a document or guide section over its byte cap, a guide with no cap, or a cap exception no longer needed | cut the prose, or split the file or section |
+| command | a build-manifest script missing from the commands reference, or an entry with no script | add or remove the entry |
+| plans | a plan missing from the plans index, a plan the index marks done, or a stray root `.md` | index it, delete the finished plan, or move the file |
+| plan-ref | a guide that links or names a plan | move the text into the guide, or drop the reference |
 | shape | a guide missing required sections (e.g. *What it is*, *Files*) | add the section |
 | map | a guide-map entry that matches no file, or names a missing guide | correct the map |
 | unmapped | a source file in a covered area with no guide and no exemption | map it, or exempt it with a reason |
 | symbol | `{@link Symbol}` (in guides and comments) that is unknown, ambiguous or internal | link the public symbol |
 | stale | a generated file, the lock, or the pinned compiler version is out of date | run `docs:generate` |
 | api | an exported symbol changed without the lock being regenerated | update the mapped guide, then `docs:generate` |
-| duplicate | a guide table that restates a generated table (recognised by header shape) | link the generated table |
+| duplicate | a guide table that restates a generated table (recognised by header shape, e.g. *Command* + *Does*) | link the generated table |
+| restates-summary | a guide row or bullet keyed by a symbol whose words are mostly that symbol's doc-comment summary | drop it and link the symbol, or say what the summary doesn't |
 | fact | a number that *claims* a fact value (see §4), or an unresolved `{{fact:id}}` | link the fact anchor |
+| fact-value | a fact whose value the generator can't read | give the constant a literal value, or make its module import-safe |
 | tags | a mapped public symbol missing a required doc-comment tag | annotate the declaration |
 | asserts | an `@asserts <id>` comment naming no test assertion | add the assertion to a test script |
+| lookup | the generated reference no longer parses the way the lookup expects (anchors, counts) | regenerate |
 | baseline | a baseline entry that no longer matches a problem | regenerate the baseline (it shrinks) |
 
 Only treat inline code as a path when it starts with a known root. Bare names (`Clock.ts`) are symbols or prose;
@@ -91,8 +101,9 @@ Guide map example:
 }
 ```
 
-Map a source only to the guides that actually describe it: every mapped guide is queued by the audit when the source
-changes. Use a directory glob only for a guide that covers the whole directory.
+Map a source to the guides that describe any part of it. The audit (§6) queues a mapped guide only when something the
+guide *names* changes, so a broad mapping costs little; a directory glob still belongs only to a guide about the whole
+directory, since the `api` gate names every mapped guide.
 
 ---
 
@@ -109,6 +120,15 @@ changes. Use a directory glob only for a guide that covers the whole directory.
 The same principle applies to every **structural** claim the code can derive (what is saved, setting defaults, which
 stage a hook runs in, a field's subject type): generate the table from the code, and make guides link it. The
 `duplicate` check stops a guide from restating it.
+
+Lists that live in data are generated the same way:
+
+- **A registry in code** (the commands a test harness accepts, the events a module emits): keep each entry's usage and
+  description as string literals, so the generator reads them from the syntax tree without running anything.
+- **A folder of data files** (test scripts, fixtures, content packs): give every file a required `description` field and
+  generate the list from it. Generation refuses a file without one, so a new file can't be added undocumented, and the
+  guide links the list instead of keeping one bullet per file. Make sure nothing *behaves* differently because of the
+  field (e.g. a test runner that scans the whole file for names must skip it).
 
 ---
 
@@ -132,28 +152,48 @@ id exists; the test proves the behaviour. Use it sparingly, for claims a guide s
 
 The part scripts cannot prove: is the prose still right?
 
-- For each mapped guide, compare its last **commit** with the last commit (or uncommitted change) of each mapped
-  source. A guide older than any of its sources is **queued**.
-- `--plan` groups the queue **per guide** and classifies each changed source as *code* or *comment-only*, suggesting a
-  review mode:
-  - **solo**: only comments changed; the lead diffs, skims, records. No agent.
-  - **guide**: one reviewer (agent) per guide with all its code-changed sources together.
-  - **split**: only for many code-changed sources (e.g. > 8) or a source too large for one context; split by topic.
-- `--fail` exits 1 on a non-empty queue.
+### A guide describes what it names
+
+Queueing a guide whenever any mapped source changes re-opens broad guides on almost every commit, and reviewers learn to
+rubber-stamp. Queue on what the guide **claims** instead:
+
+- Split every mapped source into **units**: each declaration (function, class, each member, type, exported variable)
+  plus one `(module)` unit for the code outside them. A file that isn't code (templates, styles, data) is one `(file)`
+  unit.
+- **Fingerprint** each unit with comments, formatting and imports stripped. Comment and formatting changes then never
+  queue anything.
+- A changed unit queues a guide when the guide names the declaration in inline code or a `{@link}` (whole, `Clock.Tick`,
+  or by its last part, `Tick`); or names the file and the change is its `(module)`/`(file)` unit; or names the file and
+  none of its declarations, in which case any change counts.
+- A change the guide never names leaves it alone: it makes no claim about it. To be told when something changes, name
+  it.
+
+Replayed over a month of history in the original project, this queued 338 reviews instead of 867 (61% fewer).
+
+`--plan` groups the queue **per guide**, lists the changed units of each source, and suggests a review mode:
+
+- **solo**: a few changed units (e.g. three or fewer); the lead reads them and records. No agent.
+- **guide**: one reviewer (agent) per guide with all its changed sources together.
+- **split**: only for many changed sources (e.g. > 8) or a source too large for one context; split by topic.
+
+`--fail` exits 1 on a non-empty queue; the pre-merge command runs it.
 
 ### The review ledger
 
-A guide that is already correct gets no edit, so it never gets a newer commit and would stay queued forever. The
-ledger fixes this: `docs:audit --record` writes, for every guide **currently queued**, a `reviewedAt` timestamp and the
-exact list of sources checked. A guide is current when its sources are older than `max(last guide commit, reviewedAt)`.
+A guide that is already correct gets no edit, so the queue needs a record of the review itself. `docs:audit --record`
+writes, per guide, the review time and the **content id of every mapped source as reviewed** (the git blob id, or any
+content hash). The queue compares each source on disk, uncommitted changes included, with that id.
 
-Ledger rules:
-
-- Written only by `--record`, never by hand.
-- Refuses to run while a source has uncommitted changes.
-- A source added to the map after the review is "not covered" and re-queues the guide.
-- Record **after** committing every documentation change of the run (so the record is newer than every source
-  commit), and only once every queued guide was actually reviewed. Recording early is a lie.
+- A content id depends only on the content, so rebases and squash merges keep reviews valid, and there is no rule about
+  which commit comes first: the ledger may go in the same commit as the guide.
+- `--record` with guide paths records only those; `--all` records every mapped guide. Without arguments it records the
+  current queue.
+- Written only by `--record`, never by hand. It refuses while a recorded guide's source has uncommitted changes, since
+  the recorded id must be a committed one.
+- A source added to the map after the review is "not in the review" and re-queues the guide; an id the clone lacks (a
+  shallow clone) is reported, not guessed.
+- Editing a guide never clears its queue entry by itself: record it once the review is done. Recording a guide nobody
+  reviewed is a lie.
 
 ---
 
@@ -166,7 +206,7 @@ Ledger rules:
 4. Lead validates every finding against the source, resolves duplicates/contradictions across guides, applies edits.
 5. `docs:generate` (if needed), `docs:check`, full checks.
 6. Commit the documentation (documentation only; verify the diff has no code lines).
-7. `docs:audit --record`, then commit the ledger **separately**.
+7. `docs:audit --record <reviewed guides>`, and commit the ledger (amending the documentation commit is fine).
 8. `docs:audit` → queue empty.
 
 Reviewer prompt (one per unit):
@@ -211,7 +251,8 @@ For adopting the system in a project that already has drift:
 
 Put the short form where every agent reads it:
 
-- Read the guide index, then the system's guide, before changing or leaning on a system.
+- Read the guide index, then the system's guide, before changing or leaning on a system; read one section through the
+  lookup, not the whole file.
 - When a system changes: update its guide, run `docs:generate`, then `docs:check`.
 - A guide a script proves wrong is a bug: fix the guide, never silence the check.
 - Numbers that are facts are linked, never written.
@@ -227,6 +268,9 @@ Put the short form where every agent reads it:
 | `References/Architecture/` + index | your docs folder and index |
 | Domain tables (rulebooks, settings, save shape) | whatever structural facts your code defines: routes, config keys, DB schema, CLI flags, events |
 | Play-harness assertions | your test framework's named assertions |
+| Per-declaration fingerprints from the compiler API | any parser that yields top-level and member declarations with their spans |
+| Git blob ids in the ledger | any content hash of the file |
+| A Claude Code `PreToolUse` hook on `Read` | your agent's equivalent hook, or an instruction in the entry file |
 
 ## Rollout
 
@@ -236,5 +280,6 @@ Each step is useful alone; build in this order.
 2. **Guide map + coverage** (`map`, `unmapped`), with exemptions that carry reasons. Start the baseline here if needed.
 3. **Generated API reference + lock + mapped-guide gate** (`stale`, `api`, `symbol`). Pin the compiler.
 4. **Facts and structural tables** (`fact`, `duplicate`), then **comment coverage** (`tags`, `asserts`).
-5. **Staleness audit + review ledger + `--plan`**.
-6. Pay the baseline to zero and delete it.
+5. **Staleness audit + review ledger + `--plan`**, queueing on named, fingerprinted declarations from the start.
+6. **Budgets** for every guide and guide section (`weight`), the **lookup** command and the **read hook**.
+7. Pay the baseline to zero and delete it.
