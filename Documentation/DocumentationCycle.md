@@ -17,16 +17,18 @@ The one rule:
 
 | Piece | Kind | Job |
 |---|---|---|
-| Guides | hand-written Markdown | one guide per system: what it is, its files, how to use it, pitfalls |
+| Guides | hand-written Markdown | one guide per system, in a shared section shape (§5) |
 | Guide index | hand-written Markdown | lists every guide with a one-line summary; agents read it first |
-| Guide map | JSON | source path or glob → the guides that describe it; exemptions with a reason |
+| Guide map | derived + JSON | each guide maps to the source paths it names; the JSON keeps only exemptions with a reason |
 | `docs:check` | read-only script | proves guides, comments and generated files agree with the repo; fails on drift |
 | `docs:generate` | explicit script | writes the generated reference and the API lock from the code |
 | Generated reference | committed Markdown | API, structural tables and fact values derived from code, never written by hand |
 | API lock | committed JSON | normalized signatures, hashes of generated files and of mapped guides |
-| `docs:audit` | fingerprint script | review queue: guides whose named declarations changed since their review |
+| `docs:audit` | fingerprint script | review queue in two tiers: guides whose named declarations changed shape (now) or body (weekly) |
+| Audit replay | script over history | replays the trigger rules on past commits and counts useful vs idle triggers |
+| Sweep schedule | CI job | opens the weekly body-sweep issue |
 | Review ledger | committed JSON, script-written | per guide: when it was reviewed and the content id of every source checked |
-| Budgets | committed JSON | byte cap per guide and per guide section; caps only shrink |
+| Budgets | committed JSON | byte cap per guide, per guide section and per system; caps only shrink |
 | Lookup | read-only script | one section, one symbol or the guides of one source, instead of a whole file |
 | Read hook | agent hook | refuses whole reads of large documents and answers with their table of contents |
 | Baseline | JSON, normally absent | accepted drift while it is being paid down; may only shrink |
@@ -34,8 +36,10 @@ The one rule:
 Properties that make it work:
 
 - **Read-only checks.** `docs:check` never rewrites anything. Generation is a separate, explicit command.
-- **Generated files are committed**, so their diff is reviewable and agents can read them without running anything.
-  A stale generated file is an error.
+- **Generated files are committed**, so agents can read them without running anything. A stale generated file is an
+  error. Mark them generated and diff-less (`.gitattributes`: `linguist-generated=true -diff`, also for the lock and
+  the ledger) so `git diff`/`git log -p` and pull-request views don't make agents and reviewers read megabytes of
+  lock-file diff; the check, not the diff, proves them current.
 - **Deterministic output.** No line numbers, timestamps or absolute paths in generated files or the lock; identical in
   every clone and in CI. Pin the compiler/parser version the generator relies on; a bump is a documentation change.
 - **Every error names the edit**: which file to change and which command regenerates the rest. Offer `--json` output
@@ -53,18 +57,19 @@ Implement what applies; each is cheap on its own.
 | link | relative Markdown link or `#anchor` that does not resolve (GitHub anchor rules, explicit `<a id>` too) | fix the link or add the anchor |
 | path | inline-code path under a known root (`src/`, `tools/`, docs root) that does not exist; globs must match something | fix the path |
 | index | a guide its index does not list | add it to the index |
-| weight | a document or guide section over its byte cap, a guide with no cap, or a cap exception no longer needed | cut the prose, or split the file or section |
+| weight | a document, guide section or system over its byte cap, a guide with no cap or system, or a cap exception no longer needed | cut the prose, or split the file or section |
 | command | a build-manifest script missing from the commands reference, or an entry with no script | add or remove the entry |
 | plans | a plan missing from the plans index, a plan the index marks done, or a stray root `.md` | index it, delete the finished plan, or move the file |
 | plan-ref | a guide that links or names a plan | move the text into the guide, or drop the reference |
 | shape | a guide missing required sections (e.g. *What it is*, *Files*) | add the section |
-| map | a guide-map entry that matches no file, or names a missing guide | correct the map |
+| map | a map that lists guides by hand, or an exemption that matches nothing or has no reason | correct the map |
 | unmapped | a source file in a covered area with no guide and no exemption | map it, or exempt it with a reason |
 | symbol | `{@link Symbol}` (in guides and comments) that is unknown, ambiguous or internal | link the public symbol |
 | stale | a generated file, the lock, or the pinned compiler version is out of date | run `docs:generate` |
 | api | an exported symbol changed without the lock being regenerated | update the mapped guide, then `docs:generate` |
 | duplicate | a guide table that restates a generated table (recognised by header shape, e.g. *Command* + *Does*) | link the generated table |
-| restates-summary | a guide row or bullet keyed by a symbol whose words are mostly that symbol's doc-comment summary | drop it and link the symbol, or say what the summary doesn't |
+| restates-summary | a guide row, bullet or paragraph naming a symbol whose words are mostly that symbol's doc-comment summary | drop it and link the symbol, or say what the summary doesn't |
+| ambiguous-name | a bare name in a guide (`Eat`) that matches more than one declaration in its mapped sources | qualify it (`Person.Eat`) |
 | fact | a number that *claims* a fact value (see §4), or an unresolved `{{fact:id}}` | link the fact anchor |
 | fact-value | a fact whose value the generator can't read | give the constant a literal value, or make its module import-safe |
 | tags | a mapped public symbol missing a required doc-comment tag | annotate the declaration |
@@ -87,23 +92,22 @@ This is what stops the lock from becoming a rubber stamp.
 3. `docs:generate` **refuses** to update the lock if none of those guides changed since the last generate. A guide
    new to the lock counts as changed. `--force` is the deliberate, reviewable override.
 
-Guide map example:
+**Derive the map from the guides.** A hand-kept source → guide list drifts from the guides' *Files* sections. Instead,
+map each guide to every source file it names outside code fences: an inline-code path, a glob (every file it matches)
+or a link. A bare directory names nothing. Keep only the exemptions by hand, and never map an exempt file:
 
 ```json
 {
-  "guides": [
-    { "source": "src/core/Clock.ts", "guides": ["docs/architecture/Turns.md"] },
-    { "source": "src/ui/{Menu,Panel}.ts", "guides": ["docs/architecture/UI.md"] }
-  ],
   "exempt": [
     { "source": "src/content/**", "reason": "content, described by the content guides" }
   ]
 }
 ```
 
-Map a source to the guides that describe any part of it. The audit (§6) queues a mapped guide only when something the
-guide *names* changes, so a broad mapping costs little; a directory glob still belongs only to a guide about the whole
-directory, since the `api` gate names every mapped guide.
+So a guide names a source's path, in its *Files* section, exactly when it describes that source. A guide that names a
+class but not its file is not mapped to the file. A glob is for a guide about the whole directory, since the `api` gate
+names every mapped guide; otherwise list the files (`src/ui/{Menu,Panel}.ts` is fine). The audit (§6) queues a mapped
+guide only when something the guide *names* changes, so a broad mapping costs little.
 
 ---
 
@@ -132,7 +136,18 @@ Lists that live in data are generated the same way:
 
 ---
 
-## 5. Comment coverage
+## 5. Guide shape and comment coverage
+
+A guide explains what code can't say for itself: why the system is built this way, its invariants, how its parts
+connect and how to extend it. What one declaration does, its parameters and options belong in its doc comment, which
+the generated reference and the lookup already serve, and which changes in the same commit as its code. Give every
+system guide the same sections, each answering one question:
+
+- **What it is** (its first sentence is the guide's index line) and **Files** (the paths that build the map, §3);
+- **How it fits together**, **Invariants**, **Extending it**, **Pitfalls**.
+
+Every name moved out of a guide into a doc comment is also one fewer audit trigger (§6). The `restates-summary` check
+catches the leftovers.
 
 Doc comments are a source for the generated reference, not a substitute for guides. Require, for mapped public
 symbols:
@@ -160,23 +175,48 @@ rubber-stamp. Queue on what the guide **claims** instead:
 - Split every mapped source into **units**: each declaration (function, class, each member, type, exported variable)
   plus one `(module)` unit for the code outside them. A file that isn't code (templates, styles, data) is one `(file)`
   unit.
-- **Fingerprint** each unit with comments, formatting and imports stripped. Comment and formatting changes then never
-  queue anything.
-- A changed unit queues a guide when the guide names the declaration in inline code or a `{@link}` (whole, `Clock.Tick`,
-  or by its last part, `Tick`); or names the file and the change is its `(module)`/`(file)` unit; or names the file and
-  none of its declarations, in which case any change counts.
+- **Fingerprint** each unit twice, with comments, formatting and imports stripped: its **shape** (signature, the keys of
+  a parameter object, the exported type, enum members, values of exported constants) and its **body** (the rest).
+  Comment and formatting changes then never queue anything.
+- A changed unit queues a guide when the guide:
+  - names the declaration in inline code or a `{@link}`, whole (`Clock.Tick`) or by a last part that is **unique**
+    among the guide's mapped sources (`Tick`); the `ambiguous-name` check makes the guide qualify any other bare name,
+    so no trigger is lost;
+  - names the file, and the change is its `(module)`/`(file)` unit;
+  - names the file and none of its declarations, and an export was added or removed.
+- A mention that only sits inside a link to a generated table (facts, rulebooks, settings...) is skipped: `docs:check`
+  already proves it.
 - A change the guide never names leaves it alone: it makes no claim about it. To be told when something changes, name
   it.
 
-Replayed over a month of history in the original project, this queued 338 reviews instead of 867 (61% fewer).
+### Two tiers: shape now, body weekly
 
-`--plan` groups the queue **per guide**, lists the changed units of each source, and suggests a review mode:
+A body-only change rarely makes a guide wrong, so it shouldn't stop a pull request:
+
+- **Shape tier** (the default queue): shape changes. The pre-merge command runs `docs:audit --fail` on it, so the pull
+  request that changes a signature reviews the guide.
+- **Body tier** (`--tier body`): body-only changes, collected for a **weekly sweep**. A guide whose whole point is what a
+  body does (e.g. lighting rules) opts a declaration into the shape tier with a marker after its name
+  (`<!-- behaviour -->`).
+- **Drift guard:** a body entry older than a limit (e.g. 14 days, aged from the earliest unreviewed source commit;
+  uncommitted changes are age 0) fails `--fail` too. Drift can be late, never ignored.
+- A scheduled CI job opens the sweep as an issue every week, naming its branch (`audit-YYYY-WW`).
+
+`--plan` groups the queue **per guide**, lists the changed units of each source with their age, and suggests a review
+mode:
 
 - **solo**: a few changed units (e.g. three or fewer); the lead reads them and records. No agent.
 - **guide**: one reviewer (agent) per guide with all its changed sources together.
 - **split**: only for many changed sources (e.g. > 8) or a source too large for one context; split by topic.
 
-`--fail` exits 1 on a non-empty queue; the pre-merge command runs it.
+### Measure trigger rules before changing them
+
+Every trigger rule is a trade between missed drift and wasted reviews, so measure it. A replay script runs the rules
+over every past commit and joins each trigger with its pull request's review: **useful** when the guide's prose changed
+in that review, **idle** when only its ledger entry did. A new rule must show, on the same replay, fewer idle triggers
+and no lost useful ones. In the original project, queueing on named declarations instead of any mapped change cut 867
+reviews to 338 over a month; the unique-name, shape/body and export-change rules then lowered idle triggers again
+(202 → 193) while keeping every useful one.
 
 ### The review ledger
 
@@ -184,14 +224,16 @@ A guide that is already correct gets no edit, so the queue needs a record of the
 writes, per guide, the review time and the **content id of every mapped source as reviewed** (the git blob id, or any
 content hash). The queue compares each source on disk, uncommitted changes included, with that id.
 
-- A content id depends only on the content, so rebases and squash merges keep reviews valid, and there is no rule about
-  which commit comes first: the ledger may go in the same commit as the guide.
+- A content id depends only on the content, so rebases and squash merges keep reviews valid.
+- `--record` records the **staged** content (what the commit will contain) and refuses while a source has unstaged
+  changes. So the review goes **in the same commit as the change**: stage the sources, check the queue, correct and
+  record the queued guides, and commit sources, guide and ledger together. A feature pull request has no separate
+  audit commit; one found there was missed while committing and is folded in with a fixup.
+- After a rebase, re-audit only the guides whose sources changed on the base itself.
 - `--record` with guide paths records only those; `--all` records every mapped guide. Without arguments it records the
-  current queue.
-- Written only by `--record`, never by hand. It refuses while a recorded guide's source has uncommitted changes, since
-  the recorded id must be a committed one.
-- A source added to the map after the review is "not in the review" and re-queues the guide; an id the clone lacks (a
-  shallow clone) is reported, not guessed.
+  current queue (`--tier body` for the sweep's).
+- Written only by `--record`, never by hand. A source added to the map after the review is "not in the review" and
+  re-queues the guide; an id the clone lacks (a shallow clone) is reported, not guessed.
 - Editing a guide never clears its queue entry by itself: record it once the review is done. Recording a guide nobody
   reviewed is a lie.
 
@@ -199,15 +241,24 @@ content hash). The queue compares each source on disk, uncommitted changes inclu
 
 ## 7. The audit run (runbook)
 
-1. Clean tree on an up-to-date main; baseline checks green.
-2. `docs:audit --plan` → work list, one unit per guide.
+Two runs, one per tier.
+
+**In a feature commit** (the shape tier, every change):
+
+1. Stage the source changes.
+2. `docs:audit` against the staged state; for each queued guide, read the changed units and correct the guide.
+3. `docs:audit --record <guides>`; stage the guides and the ledger with the sources; commit them together.
+
+**The weekly sweep** (the body tier):
+
+1. Branch `audit-YYYY-WW` off an up-to-date main; clean tree; baseline checks green.
+2. `docs:audit --tier body --plan` → work list, one unit per guide.
 3. Review each unit in its mode. Reviewers are **read-only** and return structured findings; the lead edits, so each
    guide keeps one voice.
 4. Lead validates every finding against the source, resolves duplicates/contradictions across guides, applies edits.
-5. `docs:generate` (if needed), `docs:check`, full checks.
-6. Commit the documentation (documentation only; verify the diff has no code lines).
-7. `docs:audit --record <reviewed guides>`, and commit the ledger (amending the documentation commit is fine).
-8. `docs:audit` → queue empty.
+5. `docs:generate` (if needed), `docs:check`, full checks. Verify the diff is documentation only (no code lines).
+6. `docs:audit --tier body --record`, then **one** commit with every guide edit and the ledger, and one pull request.
+7. `docs:audit --tier body` → queue empty.
 
 Reviewer prompt (one per unit):
 
@@ -253,7 +304,9 @@ Put the short form where every agent reads it:
 
 - Read the guide index, then the system's guide, before changing or leaning on a system; read one section through the
   lookup, not the whole file.
-- When a system changes: update its guide, run `docs:generate`, then `docs:check`.
+- When a system changes: update its guide, run `docs:generate`, then `docs:check`; review the queued guides and
+  record them in the same commit as the change.
+- Guides share one section shape (§5); per-member detail goes in doc comments, linked from the guide.
 - A guide a script proves wrong is a bug: fix the guide, never silence the check.
 - Numbers that are facts are linked, never written.
 
@@ -271,6 +324,8 @@ Put the short form where every agent reads it:
 | Per-declaration fingerprints from the compiler API | any parser that yields top-level and member declarations with their spans |
 | Git blob ids in the ledger | any content hash of the file |
 | A Claude Code `PreToolUse` hook on `Read` | your agent's equivalent hook, or an instruction in the entry file |
+| A Gitea Actions cron job opening the sweep issue | any CI schedule, or an agent scheduler |
+| `.gitattributes` `linguist-generated=true -diff` | your forge's generated-file marker plus git's `-diff` |
 
 ## Rollout
 
@@ -278,8 +333,12 @@ Each step is useful alone; build in this order.
 
 1. **Guides + index + required shape.** Links, paths and index checks. Add `docs:check` to the main check command.
 2. **Guide map + coverage** (`map`, `unmapped`), with exemptions that carry reasons. Start the baseline here if needed.
-3. **Generated API reference + lock + mapped-guide gate** (`stale`, `api`, `symbol`). Pin the compiler.
+3. **Generated API reference + lock + mapped-guide gate** (`stale`, `api`, `symbol`). Pin the compiler. Mark the
+   generated files diff-less in `.gitattributes`.
 4. **Facts and structural tables** (`fact`, `duplicate`), then **comment coverage** (`tags`, `asserts`).
-5. **Staleness audit + review ledger + `--plan`**, queueing on named, fingerprinted declarations from the start.
-6. **Budgets** for every guide and guide section (`weight`), the **lookup** command and the **read hook**.
-7. Pay the baseline to zero and delete it.
+5. **Staleness audit + review ledger + `--plan`**, queueing on named, fingerprinted declarations from the start, with
+   unique bare names (`ambiguous-name`) and the shape/body split. Record reviews from staged sources, in the feature
+   commit. Build the replay before tuning any trigger rule.
+6. **Weekly body sweep**: the `--tier body` queue, the age limit in `--fail`, and the scheduled issue.
+7. **Budgets** for every guide, guide section and system (`weight`), the **lookup** command and the **read hook**.
+8. Pay the baseline to zero and delete it.

@@ -16,8 +16,8 @@ Do it in small steps. Most workflows have a rollout order, and each step is usef
 
 | Workflow | What it builds in your project |
 |---|---|
-| [Documentation cycle](Documentation/DocumentationCycle.md) | Hand-written guides per system, a guide index and guide map, a generated API/facts reference, a read-only `docs:check`, generated lists from code registries and data files, a `docs:audit` queue that re-opens a guide only when something it names changes, a content-hashed review ledger, and a baseline ratchet |
-| [Documentation layout](Documentation/DocumentationLayout.md) | A small always-loaded entry file (`AGENTS.md`/`CLAUDE.md`) with byte budgets, generated indexes, per-system guides capped per guide and per section, a lookup that reads one section instead of a file (with a read hook that steers agents to it), isolated plans deleted when finished, and checks (file sets, links, weight, staleness, index, commands, plans, facts, duplicates) that keep one owner per fact |
+| [Documentation cycle](Documentation/DocumentationCycle.md) | Hand-written guides per system in a shared section shape, a guide index, a guide map derived from the paths each guide names, a generated API/facts reference, a read-only `docs:check`, generated lists from code registries and data files, a two-tier `docs:audit` queue that re-opens a guide only when something it names changes (shape changes in the pull request, body changes in a weekly sweep), a content-hashed review ledger recorded in the feature commit, a replay that measures trigger rules, and a baseline ratchet |
+| [Documentation layout](Documentation/DocumentationLayout.md) | A small always-loaded entry file (`AGENTS.md`/`CLAUDE.md`) with byte budgets, generated indexes, per-system guides in a shared section shape, capped per guide, per section and per system, generated files hidden from diffs, a lookup that reads one section instead of a file (with a read hook that steers agents to it), isolated plans deleted when finished, and checks (file sets, links, weight, staleness, index, commands, plans, facts, duplicates) that keep one owner per fact |
 
 ### Documentation cycle
 
@@ -40,8 +40,8 @@ Rollout step 1, guides and basic checks:
 
 ```text
 Following Documentation/DocumentationCycle.md, implement Rollout step 1 only: create the guide
-index and one guide per major system with the required sections (What it is, Files, How to use it,
-Pitfalls), and a read-only docs:check script with the link, path, index and shape checks.
+index and one guide per major system with the shared sections (What it is, Files, How it fits
+together, Invariants, Extending it, Pitfalls), and a read-only docs:check script with the link, path, index and shape checks.
 Add docs:check to the main check command. Write guides from the code; mark anything you are
 unsure about as a question instead of guessing.
 ```
@@ -49,8 +49,9 @@ unsure about as a question instead of guessing.
 Later steps, one at a time:
 
 ```text
-Continue the documentation cycle with Rollout step 2: add the guide map and the map/unmapped
-checks. Exempt generated and content directories with a reason. If existing drift is too large
+Continue the documentation cycle with Rollout step 2: derive the guide map from the source paths
+each guide names, keep only exemptions in the map file, and add the map/unmapped checks. Exempt
+generated and content directories with a reason. If existing drift is too large
 to fix now, add the baseline as described in section 8.
 ```
 
@@ -67,13 +68,14 @@ Add the short-form rules from section 9 of DocumentationCycle.md to CLAUDE.md (a
 if present), using this project's actual command names and docs paths.
 ```
 
-Running an audit once the workflow is in place:
+Running the weekly sweep once the workflow is in place:
 
 ```text
-Run a documentation audit following the runbook in section 7 of DocumentationCycle.md.
-Use docs:audit --plan to build the work list, review each unit with a read-only reviewer
-using the reviewer prompt, validate every finding against the source before editing, then
-commit docs, then record the ledger in a separate commit.
+Run the weekly body sweep following the runbook in section 7 of DocumentationCycle.md.
+On an audit-YYYY-WW branch, use docs:audit --tier body --plan to build the work list, review
+each unit with a read-only reviewer using the reviewer prompt, validate every finding against
+the source before editing, then record the reviews and commit the guide edits and the ledger
+together in one commit.
 ```
 
 ### Documentation layout
