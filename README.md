@@ -18,6 +18,7 @@ Do it in small steps. Most workflows have a rollout order, and each step is usef
 |---|---|
 | [Documentation cycle](Documentation/DocumentationCycle.md) | Hand-written guides per system in a shared section shape, a guide index, a guide map derived from the paths each guide names, a generated API/facts reference, a read-only `docs:check`, generated lists from code registries and data files, a two-tier `docs:audit` queue that re-opens a guide only when something it names changes (shape changes in the pull request, body changes in a weekly sweep), a content-hashed review ledger recorded in the feature commit, a replay that measures trigger rules, and a baseline ratchet |
 | [Documentation layout](Documentation/DocumentationLayout.md) | A small always-loaded entry file (`AGENTS.md`/`CLAUDE.md`) with byte budgets, generated indexes, per-system guides in a shared section shape, capped per guide, per section and per system, generated files hidden from diffs, a lookup that reads one section instead of a file (with a read hook that steers agents to it), isolated plans deleted when finished, and checks (file sets, links, weight, staleness, index, commands, plans, facts, duplicates) that keep one owner per fact |
+| [Event gates](Architecture/EventGates.md) | Branching flows (quests, scripted scenes, onboarding, multi-step requests) declared as a graph of steps and ports, with named guards and effects, refusals that say why, a small saved state, a graph check, a source check, an exported graph, play tests, and an authoring loop where an agent writes one step at a time |
 
 ### Documentation cycle
 
@@ -119,6 +120,44 @@ Checking the result:
 ```text
 Check this repository against the "Done when" list in Documentation/DocumentationLayout.md and
 report each item as met or not, with the evidence.
+```
+
+### Event gates
+
+Turns flows kept in scattered flags into declared graphs that a script can check and an agent can write one step at a
+time. Content signals what happened; the graph decides where that leads. Language-independent; the samples are
+TypeScript-like.
+
+**Sample prompts**
+
+Assess a project first:
+
+```text
+Read Architecture/EventGates.md. Do not write anything yet. Do rollout step 1 (Survey): list the
+branching flows in this repository, where each keeps its state and what moves it. Tell me whether
+event gates fit here (see "When not to use one"), how you would map the terms in "Adapting it",
+and which flow you would convert first.
+```
+
+Rollout steps, one at a time:
+
+```text
+Following Architecture/EventGates.md, implement rollout step 2 only: the gate, node and transition
+types, the constructor and Validate(), with a test for each row of the graph check table that
+applies here. Do not write the runtime yet.
+```
+
+```text
+Continue with rollout step 3 of EventGates.md: guard and effect registries, Start, Signal, Take and
+the order of a move. Refusals return a result with reasons; authoring errors throw.
+```
+
+Writing a flow once the system is in place:
+
+```text
+Write a new flow with the authoring loop in Architecture/EventGates.md: <what the flow is about>.
+Show me the nodes and ports first. Then do the beat pass one node at a time, the link pass, and
+verify with the checks and a play test that covers each branch, a refused move and a reload.
 ```
 
 ## Adding a workflow
