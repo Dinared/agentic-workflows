@@ -18,6 +18,7 @@ Do it in small steps. Most workflows have a rollout order, and each step is usef
 |---|---|
 | [Documentation cycle](Documentation/DocumentationCycle.md) | Hand-written guides per system in a shared section shape, a guide index, a guide map derived from the paths each guide names, a generated API/facts reference, a read-only `docs:check`, generated lists from code registries and data files, a two-tier `docs:audit` queue that re-opens a guide only when something it names changes (shape changes in the pull request, body changes in a weekly sweep), a content-hashed review ledger recorded in the feature commit, a replay that measures trigger rules, and a baseline ratchet |
 | [Documentation layout](Documentation/DocumentationLayout.md) | A small always-loaded entry file (`AGENTS.md`/`CLAUDE.md`) with byte budgets, generated indexes, per-system guides in a shared section shape, capped per guide, per section and per system, generated files hidden from diffs, a lookup that reads one section instead of a file (with a read hook that steers agents to it), isolated plans deleted when finished, and checks (file sets, links, weight, staleness, index, commands, plans, facts, duplicates) that keep one owner per fact |
+| [Rules and rulebooks](Architecture/Rulebooks.md) | Decision points that are extended by adding small named rules instead of editing the code that asks: a rule and rulebook engine with one meaning for its return value, decisions written on a subject, shared and per-instance rules mixed by priority, staged operations, a structured trace that answers why something happened, a generated catalog, checks, and agent instructions for adding a rule |
 | [Event gates](Architecture/EventGates.md) | Branching flows (quests, scripted scenes, onboarding, multi-step requests) declared as a graph of steps and ports, with named guards and effects, refusals that say why, a small saved state, a graph check, a source check, an exported graph, play tests, and an authoring loop where an agent writes one step at a time |
 
 ### Documentation cycle
@@ -120,6 +121,45 @@ Checking the result:
 ```text
 Check this repository against the "Done when" list in Documentation/DocumentationLayout.md and
 report each item as met or not, with the evidence.
+```
+
+### Rules and rulebooks
+
+Turns functions that keep growing special cases into rulebooks: the owner asks a question, small named rules answer it,
+and a trace says which rule decided. Agents add behaviour beside their feature without editing the core.
+Language-independent; the samples are TypeScript-like.
+
+**Sample prompts**
+
+Assess a project first:
+
+```text
+Read Architecture/Rulebooks.md. Do not write anything yet. Do rollout step 1 (Survey): list the
+functions here that keep growing special cases, with their cases, order and default. Tell me whether
+rulebooks fit (see "When not to use one"), how you would map the terms in "Adapting it", and which
+decision you would convert first.
+```
+
+Rollout steps, one at a time:
+
+```text
+Following Architecture/Rulebooks.md, implement rollout step 2 only: the rule, the rulebook, the
+subject base, priorities and the trace, with the engine tests listed under "The checks". Do not
+convert any existing code yet.
+```
+
+```text
+Continue with rollout step 3 of Rulebooks.md for <decision>. First write tests of its present
+behaviour, then convert it to one rule per case with a contract, an asking method and a register
+function. The same tests must pass unchanged.
+```
+
+Adding behaviour once the system is in place:
+
+```text
+Add this case as a rule, following "Working with an agent" in Architecture/Rulebooks.md: <the case>.
+Tell me which rulebook it belongs to and which rules it must run before or after, then write it and
+test it through the asking method. Show me the trace of one run where it decides.
 ```
 
 ### Event gates

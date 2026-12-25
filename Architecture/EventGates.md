@@ -140,9 +140,10 @@ export const GiveItem = Effect.define({
 - **Shared and one-off definitions live apart:** a shared registry file, and a `<flow>.guards` file beside the flow
   that needs a special one. Never in the gate file.
 
-If the project has a rule engine, event bus or middleware chain, run guards and effects through it as named entries.
-You get its tracing, and content can overrule a guard in one case without editing it. Otherwise call the function
-directly and log the decision. Either way, a guard nobody decided or an effect nobody ran is an error, never a pass.
+If the project has a rule engine (see [Rules and rulebooks](Rulebooks.md)), event bus or middleware chain, run guards
+and effects through it as named entries. You get its tracing, and content can overrule a guard in one case without
+editing it. Otherwise call the function directly and log the decision. Either way, a guard nobody decided or an effect
+nobody ran is an error, never a pass.
 
 ## The runtime
 
