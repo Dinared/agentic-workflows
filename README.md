@@ -20,6 +20,7 @@ Do it in small steps. Most workflows have a rollout order, and each step is usef
 | [Documentation layout](Documentation/DocumentationLayout.md) | A small always-loaded entry file (`AGENTS.md`/`CLAUDE.md`) with byte budgets, generated indexes, per-system guides in a shared section shape, capped per guide, per section and per system, generated files hidden from diffs, a lookup that reads one section instead of a file (with a read hook that steers agents to it), isolated plans deleted when finished, and checks (file sets, links, weight, staleness, index, commands, plans, facts, duplicates) that keep one owner per fact |
 | [Rules and rulebooks](Architecture/Rulebooks.md) | Decision points that are extended by adding small named rules instead of editing the code that asks: a rule and rulebook engine with one meaning for its return value, decisions written on a subject, shared and per-instance rules mixed by priority, staged operations, a structured trace that answers why something happened, a generated catalog, checks, and agent instructions for adding a rule |
 | [Event gates](Architecture/EventGates.md) | Branching flows (quests, scripted scenes, onboarding, multi-step requests) declared as a graph of steps and ports, with named guards and effects, refusals that say why, a small saved state, a graph check, a source check, an exported graph, play tests, and an authoring loop where an agent writes one step at a time |
+| [Request traces](ForTheBox/RequestTraces.md) | One structured log event per API request, listing every check that ran, which one failed and why: a per-request trace collector, outer middleware that writes the event, a rule runner that records results by itself, a one-line `Check` for legacy code, hooks for filters and model validation, tests, and a gradual rollout |
 
 ### Documentation cycle
 
@@ -198,6 +199,43 @@ Writing a flow once the system is in place:
 Write a new flow with the authoring loop in Architecture/EventGates.md: <what the flow is about>.
 Show me the nodes and ports first. Then do the beat pass one node at a time, the link pass, and
 verify with the checks and a play test that covers each branch, a refused move and a reload.
+```
+
+### Request traces
+
+Replaces scattered per-step logs in an existing API with one searchable event per request that says what was checked,
+what failed and why. New checks are traced without logging code. The samples are C# on ASP.NET Core, with notes for
+other stacks.
+
+**Sample prompts**
+
+Assess a project first:
+
+```text
+Read ForTheBox/RequestTraces.md. Do not write anything yet. Do rollout step 1 (Survey): list how
+requests are rejected here, which logger is used and what handles exceptions. Tell me whether request
+traces fit (see "When not to use one"), what you would adapt, and which endpoint you would convert first.
+```
+
+Rollout steps, one at a time:
+
+```text
+Following ForTheBox/RequestTraces.md, implement rollout step 2 only: the trace collector, the
+middleware, the rule types and runner, and the registration, with the runner test. Do not convert
+any endpoint yet.
+```
+
+```text
+Continue with rollout step 3 of RequestTraces.md for <endpoint>. First write tests of its present
+behaviour, then convert its checks. Keep the old logs for now, and ask me before changing any status
+code or response body.
+```
+
+Checking the result:
+
+```text
+Check this repository against the "Done when" list in ForTheBox/RequestTraces.md and report each
+item as met or not, with the evidence.
 ```
 
 ## Adding a workflow
